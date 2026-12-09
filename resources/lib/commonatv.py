@@ -27,8 +27,9 @@ def notification(header, message, time=2000, icon=addon_icon,
 # Given a block and a set of keys to check, return the first one we find a nonempty value for
 def find_ranked_key_in_dict(dict, key_list):
     for key in key_list:
-        if key in dict:
-            return dict[key]
+        value = dict.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     # Explicitly return None if no value exists
     return None
 

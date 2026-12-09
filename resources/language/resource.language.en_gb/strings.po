@@ -441,3 +441,19 @@ msgstr ""
 msgctxt "#32132"
 msgid "Enable Yosemite"
 msgstr ""
+
+msgctxt "#32133"
+msgid "Apple HTTPS certificate"
+msgstr ""
+
+msgctxt "#32134"
+msgid "Configure Apple certificate for Kodi streaming"
+msgstr ""
+
+msgctxt "#32135"
+msgid "Remove Apple certificate configuration"
+msgstr ""
+
+msgctxt "#32136"
+msgid "Optional Kodi-wide CA setup. Keeps certificate verification enabled and requires a full Kodi restart."
+msgstr ""

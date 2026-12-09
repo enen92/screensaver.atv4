@@ -10,4 +10,8 @@ import sys
 
 from resources.lib import atv
 
-atv.run(len(sys.argv) > 1)
+if len(sys.argv) > 1 and sys.argv[1] in ("setup-certificate", "remove-certificate"):
+    from resources.lib.apple_tls import configure
+    configure(remove=sys.argv[1] == "remove-certificate")
+else:
+    atv.run(len(sys.argv) > 1)

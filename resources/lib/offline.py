@@ -51,6 +51,8 @@ def offline():
                 for block in top_level_json["assets"]:
                     # Each block contains a location whose name is stored in accessibilityLabel. These may recur
                     # Get the location from the current block
+                    if not isinstance(block, dict) or not isinstance(block.get("accessibilityLabel"), str):
+                        continue
                     location = block["accessibilityLabel"]
 
                     # If the chosen location was a specific place and not All, inspect each block
@@ -67,10 +69,7 @@ def offline():
 
                     # URL could be empty if the JSON didn't have a matching quality, so skip adding it in that case
                     if url:
-                        # If the URL contains HTTPS, we need revert to HTTP to avoid bad SSL cert
-                        # NOTE: Old Apple URLs were HTTP, new URLs are HTTPS with a bad cert
-                        if "https" in url:
-                            url = url.replace("https://", "http://")
+                        # Preserve the original URL and TLS verification.
                         download_list.append(url)
                     else:
                         xbmc.log("The needed quality does not exist for current location {}, skipping".format(location),

@@ -6,6 +6,8 @@
    See LICENSE for more information.
 """
 
+import threading
+
 import xbmc
 import xbmcgui
 
@@ -14,7 +16,6 @@ from .trans import ScreensaverTrans
 
 
 class ScreensaverPreview(xbmcgui.WindowXMLDialog):
-    @staticmethod
     class ExitMonitor(xbmc.Monitor):
 
         def __init__(self, exit_callback):
@@ -63,8 +64,16 @@ def run():
                 xbmc.sleep(100)
                 del screensaver
             else:
-                ScreensaverPreview.ExitMonitor(ScreensaverPreview.runAddon())
+                deactivated = threading.Event()
+                exit_monitor = ScreensaverPreview.ExitMonitor(deactivated.set)
                 ScreensaverPreview.send_input()
+                # Retain the monitor until deactivation; preview invocations may not emit it.
+                for _ in range(30):
+                    if deactivated.is_set() or exit_monitor.abortRequested():
+                        break
+                    exit_monitor.waitForAbort(0.1)
+                if not exit_monitor.abortRequested():
+                    ScreensaverPreview.runAddon()
 
         else:
             # Transparent placeholder

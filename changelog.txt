@@ -1,3 +1,22 @@
+v3.0.6 (2026-12-09)
+- Fix UnicodeDecodeError in Kodi CA bundle setup on Android
+- Preserve the original CA file byte-for-byte, validate with OpenSSL cafile loading
+- Verify combined trust anchors and avoid duplicate Apple root
+- Add regression tests for non-ASCII labels and invalid PEM
+
+v3.0.5 (2026-12-09)
+- Apple Root CA fingerprint verification and host-scoped HTTPS context
+- Explicit Kodi CA bundle setup/removal with verified handshake, backups and restart
+- Address confirmed cURL error 60 and Python issuer verification failure on Shield
+- No certificate verification bypass; live Shield playback remains to be tested
+
+v3.0.4 (2026-12-09)
+- Preserve HTTPS video URLs and TLS verification
+- Use HTTPS for optional Apple catalog refresh; keep bundled fallback
+- Recover from playback startup and download failures
+- Fix no-preview monitor callback and reset lock on exit
+- Target Kodi 21.2 (Omega); actual device playback still requires testing
+
 v3.0.3  (2022-01-01)
 - New scenes added (Patagonia, Yosemite, Grand Canyon, Iceland, Scotland)
 - Updated Apple resources.tar entries.json URL

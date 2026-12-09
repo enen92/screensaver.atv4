@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="screensaver.atv4" name="Aerial" version="3.0.3" provider-name="enen92">
+<addon id="screensaver.atv4" name="Aerial" version="3.0.6" provider-name="enen92">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0"/>
 	</requires>
@@ -17,7 +17,17 @@
 		<summary lang="es_ES">Protector de pantalla Apple TV para Kodi</summary>
 		<description lang="en_GB">This screensaver addon provides Apple TV aerial screensavers in Kodi</description>
     <description lang="es_ES">Este complemento habilita el protector de pantalla Aerial de Apple TV para Kodi</description>
-		<news>v3.0.3  (2022-01-01)
+		<news>v3.0.6 (2026-12-09)
+			- Fix CA bundle setup for UTF-8 certificate labels in Kodi 21.2
+			- Preserve original CA bytes and verify all trust anchors before writing
+			v3.0.5 (2026-12-09)
+			- Verify Apple Root CA fingerprint and use host-scoped TLS for Python requests
+			- Opt-in reversible Kodi CA bundle setup for streaming
+			v3.0.4 (2026-12-09)
+			- Preserve HTTPS video URLs and certificate verification
+			- Recover from failed playback, catalog refreshes and downloads
+			- Retain the original catalog; target Kodi 21.2 (Omega)
+			v3.0.3  (2022-01-01)
 			- New scenes added (Patagonia, Yosemite, Grand Canyon, Iceland, Scotland)
 			- Updated Apple resources.tar entries.json URL
 			- Location All is now sorted before any of the other locations
