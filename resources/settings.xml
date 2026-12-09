@@ -29,6 +29,18 @@
 					<control type="toggle"/>
 				</setting>
 			</group>
+			<group id="5" label="32133">
+				<setting id="setup-certificate" type="action" label="32134" help="32136">
+					<level>0</level>
+					<data>RunAddon(screensaver.atv4,setup-certificate)</data>
+					<control type="button" format="action"/>
+				</setting>
+				<setting id="remove-certificate" type="action" label="32135" help="32136">
+					<level>0</level>
+					<data>RunAddon(screensaver.atv4,remove-certificate)</data>
+					<control type="button" format="action"/>
+				</setting>
+			</group>
 			<group id="2" label="32026">
 				<setting id="check-dpms" type="integer" label="32027" help="">
 					<level>0</level>

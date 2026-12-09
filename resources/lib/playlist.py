@@ -6,11 +6,12 @@
    See LICENSE for more information.
 """
 
+import io
 import json
 import os
 import tarfile
 from random import shuffle
-from urllib import request
+from . import apple_tls
 
 import xbmc
 import xbmcvfs
@@ -18,29 +19,66 @@ import xbmcvfs
 from .commonatv import addon, addon_path, find_ranked_key_in_dict, compute_block_key_list
 
 # Apple's URL of the resources.tar file containing entries.json
-apple_resources_tar_url = "http://sylvan.apple.com/Aerials/resources-15.tar"
+apple_resources_tar_url = "https://sylvan.apple.com/Aerials/resources-15.tar"
 
-# Local temporary save location of the Apple TAR file
-apple_local_tar_path = os.path.join(addon_path, "resources.tar")
-
-# Local save location of the entries.json file containing video URLs
+# The installed catalog is read-only. Never overwrite it with a remote manifest.
 local_entries_json_path = os.path.join(addon_path, "resources", "entries.json")
+MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 
 
-# Fetch the TAR file containing the latest entries.json and overwrite the local copy
+def validate_catalog(data):
+    if not isinstance(data, dict) or not isinstance(data.get("assets"), list):
+        raise ValueError("Invalid Aerial catalog")
+    keys = compute_block_key_list(True, True, True)
+    if not any(isinstance(asset, dict) and isinstance(asset.get("accessibilityLabel"), str)
+               and find_ranked_key_in_dict(asset, keys) for asset in data["assets"]):
+        raise ValueError("Catalog contains no supported videos")
+    return data
+
+
+def read_catalog(path):
+    with open(path, encoding="utf-8") as f:
+        return validate_catalog(json.load(f))
+
+
 def get_latest_entries_from_apple():
-    xbmc.log("Downloading the Apple Aerials resources.tar to disk", level=xbmc.LOGDEBUG)
+    xbmc.log("[Aerial] Fetching Apple catalog over HTTPS", xbmc.LOGINFO)
+    with apple_tls.urlopen(apple_resources_tar_url, timeout=15) as response:
+        payload = response.read(MAX_ARCHIVE_BYTES + 1)
+    if len(payload) > MAX_ARCHIVE_BYTES:
+        raise ValueError("Apple archive exceeds size limit")
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:*") as archive:
+        member = archive.getmember("entries.json")
+        if not member.isfile() or member.size > MAX_MANIFEST_BYTES:
+            raise ValueError("Invalid Apple entries.json member")
+        with archive.extractfile(member) as manifest:
+            return validate_catalog(json.load(manifest))
 
-    # Alternatively, just use the HTTP link instead of HTTPS to download the TAR locally
-    request.urlretrieve(apple_resources_tar_url, apple_local_tar_path)
-    # https://www.tutorialspoint.com/How-are-files-extracted-from-a-tar-file-using-Python
-    apple_tar = tarfile.open(apple_local_tar_path)
-    xbmc.log("Extracting entries.json from resources.tar and placing in ./resources", level=xbmc.LOGDEBUG)
-    apple_tar.extract("entries.json", os.path.join(addon_path, "resources"))
 
-    apple_tar.close()
-    xbmc.log("Deleting resources.tar now that we've grabbed entries.json from it", level=xbmc.LOGDEBUG)
-    os.remove(apple_local_tar_path)
+def load_catalog(force_offline, refresh):
+    if not refresh:
+        return read_catalog(local_entries_json_path)
+    profile = xbmcvfs.translatePath(addon.getAddonInfo("profile"))
+    cached = os.path.join(profile, "entries.json")
+    if not force_offline:
+        try:
+            catalog = get_latest_entries_from_apple()
+        except Exception as exc:
+            xbmc.log("[Aerial] Catalog refresh failed: {}".format(exc), xbmc.LOGWARNING)
+        else:
+            try:
+                os.makedirs(profile, exist_ok=True)
+                with open(cached + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(catalog, f)
+                os.replace(cached + ".tmp", cached)
+            except OSError as exc:
+                xbmc.log("[Aerial] Could not cache catalog: {}".format(exc), xbmc.LOGWARNING)
+            return catalog
+    try:
+        return read_catalog(cached)
+    except (OSError, ValueError):
+        return read_catalog(local_entries_json_path)
 
 
 class AtvPlaylist:
@@ -49,18 +87,8 @@ class AtvPlaylist:
         # Set a class variable as the Bool response of our Setting.
         self.force_offline = addon.getSettingBool("force-offline")
         if not xbmc.getCondVisibility("Player.HasMedia"):
-            # If we're not forcing offline state and not using custom JSON:
-            if not self.force_offline and addon.getSettingBool("get-videos-from-apple"):
-                try:
-                    # Update local JSON with the copy from Apple
-                    get_latest_entries_from_apple()
-                except Exception:
-                    # If we hit an exception: ignore, log, and continue
-                    xbmc.log(msg="Caught an exception while retrieving Apple's resources.tar to extract entries.json",
-                             level=xbmc.LOGWARNING)
-            # Regardless of if we grabbed new Apple JSON, hit an exception, or are in offline mode, load the local copy
-            with open(local_entries_json_path, "r") as f:
-                self.top_level_json = json.loads(f.read())
+            self.top_level_json = load_catalog(
+                self.force_offline, addon.getSettingBool("get-videos-from-apple"))
         else:
             self.top_level_json = {}
 
@@ -79,6 +107,8 @@ class AtvPlaylist:
             for block in self.top_level_json["assets"]:
                 # Each block contains a location/scene whose name is stored in accessibilityLabel. These may recur
                 # Retrieve the location name
+                if not isinstance(block, dict) or not isinstance(block.get("accessibilityLabel"), str):
+                    continue
                 location = block["accessibilityLabel"]
                 try:
                     # Get the corresponding setting Bool by adding "enable-" + lowercase + no whitespace
@@ -100,10 +130,7 @@ class AtvPlaylist:
                 if not url:
                     continue
 
-                # If the URL contains HTTPS, we need revert to HTTP to avoid bad SSL cert
-                # NOTE: Old Apple URLs were HTTP, new URLs are HTTPS with a bad cert
-                if "https" in url:
-                    url = url.replace("https://", "http://")
+                # Preserve the catalog scheme and Kodi's TLS certificate verification.
 
                 # Get just the file's name, without the Apple HTTP URL part
                 file_name = url.split("/")[-1]
@@ -112,7 +139,7 @@ class AtvPlaylist:
                 exists_on_disk = False
                 # Inspect the disk to see if the file exists in the download location
                 local_file_path = os.path.join(addon.getSetting("download-folder"), file_name)
-                if xbmcvfs.exists(local_file_path):
+                if addon.getSetting("download-folder") and xbmcvfs.exists(local_file_path):
                     # Mark that the file exists on disk
                     exists_on_disk = True
                     # Overwrite the network URL with the local path to the file

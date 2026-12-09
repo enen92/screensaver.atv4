@@ -8,6 +8,7 @@
 
 import json
 import threading
+import time
 
 import xbmc
 import xbmcgui
@@ -23,9 +24,12 @@ monitor = xbmc.Monitor()
 class Screensaver(xbmcgui.WindowXML):
 
     def __init__(self, *args, **kwargs):
-        self.DPMStime = json.loads(xbmc.executeJSONRPC(
-            '{"jsonrpc":"2.0","method":"Settings.GetSettingValue","params":{"setting":"powermanagement.displaysoff"},"id":2}'))[
-                            'result']['value'] * 60
+        try:
+            self.DPMStime = json.loads(xbmc.executeJSONRPC(
+                '{"jsonrpc":"2.0","method":"Settings.GetSettingValue","params":{"setting":"powermanagement.displaysoff"},"id":2}'))[
+                                'result']['value'] * 60
+        except (ValueError, KeyError, TypeError):
+            self.DPMStime = 0
         self.isDPMSactive = bool(self.DPMStime > 0)
         self.active = True
         self.atv4player = None
@@ -104,7 +108,8 @@ class Screensaver(xbmcgui.WindowXML):
 
     def novideos(self):
         self.setProperty("screensaver-atv4-loading", "false")
-        self.getControl(32503).setLabel(translate(32048))
+        message = translate(32048) if addon.getSettingBool("force-offline") else translate(32007)
+        self.getControl(32503).setLabel(message)
         self.getControl(32503).setVisible(True)
 
     @classmethod
@@ -130,33 +135,66 @@ class Screensaver(xbmcgui.WindowXML):
         self.clearAll()
 
     def start_playback(self):
-        self.playindex = 0
-        self.atv4player.play(self.video_playlist[self.playindex], windowed=True)
+        # Kodi's play() is asynchronous. Do not skip a slow-starting network stream.
+        failures = 0
+        failed_urls = set()
+        index = 0
         while self.active and not monitor.abortRequested():
-            monitor.waitForAbort(1)
-            # If we finish playing the video
-            if not self.atv4player.isPlaying() and self.active:
-                # Increment the iterator used to access the array or reset to 0
-                if self.playindex < len(self.video_playlist) - 1:
-                    self.playindex += 1
-                else:
-                    self.playindex = 0
-                # Using the updated iterator, start playing the next video
-                self.atv4player.play(self.video_playlist[self.playindex], windowed=True)
+            url = self.video_playlist[index]
+            index = (index + 1) % len(self.video_playlist)
+            if url in failed_urls:
+                continue
+            xbmc.log("[Aerial] Playing {}".format(url), xbmc.LOGINFO)
+            try:
+                self.atv4player.play(url, windowed=True)
+                deadline = time.monotonic() + 20
+                while self.active and not monitor.abortRequested():
+                    if self.atv4player.isPlayingVideo():
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+                    monitor.waitForAbort(0.25)
+                if not self.active or monitor.abortRequested():
+                    return
+                if not self.atv4player.isPlayingVideo():
+                    raise RuntimeError("Video did not start within 20 seconds")
+                started = time.monotonic()
+                while self.active and not monitor.abortRequested() and self.atv4player.isPlayingVideo():
+                    monitor.waitForAbort(0.25)
+                if not self.active or monitor.abortRequested():
+                    return
+                if time.monotonic() - started < 2:
+                    raise RuntimeError("Video stopped immediately after starting")
+                failures = 0
+            except Exception as exc:
+                if not self.active or monitor.abortRequested():
+                    return
+                xbmc.log("[Aerial] Playback failed for {}: {}".format(url, exc), xbmc.LOGERROR)
+                self.atv4player.stop()
+                failed_urls.add(url)
+                failures += 1
+                # Do not endlessly hammer a failing CDN or retry the same broken URL.
+                if failures >= 5 or len(failed_urls) >= len(set(self.video_playlist)):
+                    xbmc.log("[Aerial] Playback unavailable; check network and TLS certificate errors in kodi.log", xbmc.LOGERROR)
+                    self.novideos()
+                    return
 
 
 def run(params=False):
     if not params:
         addon.setSettingBool("is_locked", True)
-        screensaver = Screensaver(
-            'screensaver-atv4.xml',
-            addon_path,
-            'default',
-            '',
-        )
-        screensaver.doModal()
-        xbmc.sleep(100)
-        del screensaver
+        try:
+            screensaver = Screensaver(
+                'screensaver-atv4.xml',
+                addon_path,
+                'default',
+                '',
+            )
+            screensaver.doModal()
+            xbmc.sleep(100)
+            del screensaver
+        finally:
+            addon.setSettingBool("is_locked", False)
 
     else:
         # Params existed or was true when calling run(), so download files locally
